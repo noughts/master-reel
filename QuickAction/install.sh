@@ -1,5 +1,5 @@
 #!/bin/zsh
-# master-reel をビルドし、Finder のクイックアクション「超解像」を ~/Library/Services にインストールする。
+# master-reel をビルドし、Finder のクイックアクション「MasterReelで超解像」を ~/Library/Services にインストールする。
 # 既にインストールされていれば置き換える。
 
 set -euo pipefail

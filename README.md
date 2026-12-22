@@ -41,10 +41,10 @@ swift build -c release
 QuickAction/install.sh
 ```
 
-リリースビルドを行い、クイックアクション「超解像」（`Master Reel.workflow`）を `~/Library/Services` にインストールします。
+リリースビルドを行い、クイックアクション「MasterReelで超解像」（`Master Reel.workflow`）を `~/Library/Services` にインストールします。
 再実行すると、ビルドし直したものに置き換わります。
 
-- Finder で動画を右クリックし、「クイックアクション」→「超解像」を選ぶと実行されます。
+- Finder で動画を右クリックし、「クイックアクション」→「MasterReelで超解像」を選ぶと実行されます。
 - 出力は入力と同じフォルダに `元の名前-4x.拡張子` として書き出します。
   - 拡張子が `.mov` / `.mp4` / `.m4v` 以外の入力は `.mov` で書き出します。
   - 同じ名前のファイルがあれば `元の名前-4x 2.拡張子` のように番号を付けます。
