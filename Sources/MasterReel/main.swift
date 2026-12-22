@@ -9,14 +9,14 @@ do {
     switch try parseArguments(Array(CommandLine.arguments.dropFirst())) {
     case .help:
         print(usage)
-    case let .upscale(input, output, inputType, interpolate):
+    case let .upscale(input, output, interpolate):
         let start = ContinuousClock.now
         let inputURL = URL(filePath: input)
         let menuBarProgress = publishMenuBarProgress(
             title: inputURL.lastPathComponent,
             description: interpolate ? "超解像とフレーム補間中" : "超解像中"
         )
-        try await upscaleVideo(input: inputURL, output: URL(filePath: output), inputType: inputType, interpolate: interpolate, progress: menuBarProgress)
+        try await upscaleVideo(input: inputURL, output: URL(filePath: output), interpolate: interpolate, progress: menuBarProgress)
         menuBarProgress.unpublish()
         let elapsed = (ContinuousClock.now - start) / .seconds(1)
         printStatus("完了しました: \(output)（\(formatDuration(elapsed))）")

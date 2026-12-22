@@ -7,7 +7,7 @@ enum UpscaleError: LocalizedError {
     case outputExists(String)
     case noVideoTrack
     case processorUnsupported
-    case unsupportedResolution(width: Int, height: Int, inputType: VTSuperResolutionScalerConfiguration.InputType)
+    case unsupportedResolution(width: Int, height: Int)
     case interpolationUnsupported
     case unsupportedInterpolationResolution(width: Int, height: Int)
     case frameSetupFailed
@@ -27,8 +27,8 @@ enum UpscaleError: LocalizedError {
             "入力ファイルに映像トラックがありません。"
         case .processorUnsupported:
             "この Mac では VTSuperResolutionScaler を利用できません。"
-        case let .unsupportedResolution(width, height, inputType):
-            "入力解像度 \(width)x\(height) は超解像の対象外です（上限 \(inputType == .image ? "1920x1920" : "1920x1080")）。"
+        case let .unsupportedResolution(width, height):
+            "入力解像度 \(width)x\(height) は超解像の対象外です（上限 1920x1080）。"
         case .interpolationUnsupported:
             "この Mac では VTFrameRateConversion（フレーム補間）を利用できません。"
         case let .unsupportedInterpolationResolution(width, height):
@@ -46,13 +46,12 @@ enum UpscaleError: LocalizedError {
 }
 
 /// 超解像した1フレームの入力と出力。次のフレームの処理で参照する。
-typealias ProcessedFrame = (source: VTFrameProcessorFrame, output: VTFrameProcessorFrame)
+private typealias ProcessedFrame = (source: VTFrameProcessorFrame, output: VTFrameProcessorFrame)
 
 /// 圧縮されたまま書き出しへ渡す音声トラックの読み書き口。
 private typealias AudioPassthrough = (output: AVAssetReaderTrackOutput, input: AVAssetWriterInput)
 
-/// 入力動画を超解像して出力ファイルに書き出す。
-/// inputType が .video なら前フレームを参照して時間方向に安定させ、.image なら各フレームを独立に処理する。
+/// 入力動画を動画モード（前フレーム参照）で超解像して出力ファイルに書き出す。
 /// interpolate が true なら、超解像したフレームの間をフレーム補間で埋めてフレームレートを2倍にする。
 /// 先に補間すると超解像するフレームが倍になって遅くなるため、超解像してから補間する。
 /// 進捗を progress に書き込み、progress が中止されたら途中で止める。
@@ -60,7 +59,6 @@ private typealias AudioPassthrough = (output: AVAssetReaderTrackOutput, input: A
 func upscaleVideo(
     input: URL,
     output: URL,
-    inputType: VTSuperResolutionScalerConfiguration.InputType,
     interpolate: Bool,
     progress: Progress = Progress()
 ) async throws {
@@ -87,18 +85,12 @@ func upscaleVideo(
     let (size, transform, timeScale) = try await videoTrack.load(.naturalSize, .preferredTransform, .naturalTimeScale)
     let duration = try await asset.load(.duration)
 
-    let configuration = try makeConfiguration(width: Int(size.width), height: Int(size.height), inputType: inputType)
+    let configuration = try makeConfiguration(width: Int(size.width), height: Int(size.height))
     let outputWidth = configuration.frameWidth * configuration.scaleFactor
     let outputHeight = configuration.frameHeight * configuration.scaleFactor
     let interpolation = interpolate ? try makeInterpolationConfiguration(width: outputWidth, height: outputHeight) : nil
-    // タイルに分けるときは、プロセッサーをタイルの大きさで設定する。
-    let tiling = try makeTiling(width: configuration.frameWidth, height: configuration.frameHeight, inputType: inputType)
-    let processorConfiguration = tiling?.configuration ?? configuration
-    try await ensureModelAvailable(for: processorConfiguration)
+    try await ensureModelAvailable(for: configuration)
     printStatus("\(configuration.frameWidth)x\(configuration.frameHeight) → \(outputWidth)x\(outputHeight)（\(configuration.scaleFactor)倍）")
-    if let grid = tiling?.grid {
-        printStatus("\(grid.tileWidth)x\(grid.tileHeight) のタイル \(grid.columns.count * grid.rows.count) 枚に分けて超解像します。")
-    }
     if interpolate {
         printStatus("フレーム補間でフレームレートを 2 倍にします。")
     }
@@ -135,7 +127,7 @@ func upscaleVideo(
     guard writer.startWriting() else { throw UpscaleError.writeFailed(writer.error) }
     writer.startSession(atSourceTime: .zero)
 
-    let processor = try startedProcessor(processorConfiguration)
+    let processor = try startedProcessor(configuration)
     defer { processor.endSession() }
     // 1つのセッションでは1種類の処理しかできないため、補間には別のプロセッサーを使う。
     let interpolator = try interpolation.map { try startedProcessor($0) }
@@ -146,9 +138,7 @@ func upscaleVideo(
             video: (videoOutput, adaptor),
             audio: audio,
             processor: processor,
-            tiling: tiling,
             interpolator: interpolator,
-            inputType: inputType,
             duration: duration.seconds,
             progress: progress
         )
@@ -165,12 +155,8 @@ func upscaleVideo(
     if writer.status != .completed { throw UpscaleError.writeFailed(writer.error) }
 }
 
-/// 入力解像度に対する超解像の設定を作る。対応できるうちで最大の倍率を使う。
-func makeConfiguration(
-    width: Int,
-    height: Int,
-    inputType: VTSuperResolutionScalerConfiguration.InputType
-) throws -> VTSuperResolutionScalerConfiguration {
+/// 入力解像度に対する動画モードの超解像の設定を作る。対応できるうちで最大の倍率を使う。
+private func makeConfiguration(width: Int, height: Int) throws -> VTSuperResolutionScalerConfiguration {
     guard
         VTSuperResolutionScalerConfiguration.isSupported,
         let scaleFactor = VTSuperResolutionScalerConfiguration.supportedScaleFactors.max()
@@ -179,11 +165,11 @@ func makeConfiguration(
         frameWidth: width,
         frameHeight: height,
         scaleFactor: scaleFactor,
-        inputType: inputType,
+        inputType: .video,
         usePrecomputedFlow: false,
         qualityPrioritization: .normal,
         revision: VTSuperResolutionScalerConfiguration.defaultRevision
-    ) else { throw UpscaleError.unsupportedResolution(width: width, height: height, inputType: inputType) }
+    ) else { throw UpscaleError.unsupportedResolution(width: width, height: height) }
     return configuration
 }
 
@@ -213,16 +199,13 @@ private func ensureModelAvailable(for configuration: VTSuperResolutionScalerConf
 /// 映像を1フレームずつ超解像しながら、音声と交互に書き出す。
 /// AVAssetWriter はトラック間の時刻を揃えて書くため、片方だけを先に流し込むと止まる。
 /// そのため受け入れ可能になった入力から順に供給する。
-/// tiling があれば、各フレームをタイルに分けて超解像する。
 /// interpolator があれば、超解像したフレームと前のフレームの間に補間フレームを挟む。
 /// progress が中止されたら、次のフレームを処理する前に UpscaleError.cancelled を投げる。
 private func transfer(
     video: (output: AVAssetReaderTrackOutput, adaptor: AVAssetWriterInputPixelBufferAdaptor),
     audio: [AudioPassthrough],
     processor: VTFrameProcessor,
-    tiling: Tiling?,
     interpolator: VTFrameProcessor?,
-    inputType: VTSuperResolutionScalerConfiguration.InputType,
     duration: Double,
     progress: Progress
 ) async throws {
@@ -231,8 +214,6 @@ private func transfer(
     // 1フレームの超解像で補間フレームと合わせて2フレームできることがあるので、書き出しを待つ列に積んでから1つずつ書く。
     var pendingVideo: [VTFrameProcessorFrame] = []
     var pendingAudio = audio
-    // 動画モードは前フレームを参照して順に処理し、画像モードは各フレームを独立に処理する。
-    let submissionMode: VTSuperResolutionScalerParameters.SubmissionMode = inputType == .video ? .sequential : .random
     var previous: ProcessedFrame?
     var frames = 0
     let start = ContinuousClock.now
@@ -252,11 +233,7 @@ private func transfer(
                 if let sourceBuffer = sample.imageBuffer {
                     let time = sample.presentationTimeStamp
                     let pool = video.adaptor.pixelBufferPool
-                    let frame = if let tiling {
-                        try await upscaleFrameInTiles(sourceBuffer, at: time, tiling: tiling, processor: processor, pool: pool)
-                    } else {
-                        try await upscaleFrame(sourceBuffer, at: time, previous: previous, submissionMode: submissionMode, processor: processor, pool: pool)
-                    }
+                    let frame = try await upscaleFrame(sourceBuffer, at: time, previous: previous, processor: processor, pool: pool)
                     if let interpolator, let previous {
                         let middle = try await interpolateFrame(between: previous.output, and: frame.output, processor: interpolator, pool: pool)
                         pendingVideo.append(middle)
@@ -297,13 +274,11 @@ private func transfer(
     }
 }
 
-/// 1フレームを超解像する。.sequential では前フレームの入力と出力を参照し、フレーム間のちらつきを抑える。
-/// .random では前フレームを参照せず、フレームを独立に処理する。
-func upscaleFrame(
+/// 1フレームを超解像する。前フレームの入力と出力を参照し、フレーム間のちらつきを抑える。
+private func upscaleFrame(
     _ sourceBuffer: CVPixelBuffer,
     at time: CMTime,
     previous: ProcessedFrame?,
-    submissionMode: VTSuperResolutionScalerParameters.SubmissionMode,
     processor: VTFrameProcessor,
     pool: CVPixelBufferPool?
 ) async throws -> ProcessedFrame {
@@ -312,10 +287,10 @@ func upscaleFrame(
         let output = makeDestinationFrame(pool: pool, at: time),
         let parameters = VTSuperResolutionScalerParameters(
             sourceFrame: source,
-            previousFrame: submissionMode == .sequential ? previous?.source : nil,
-            previousOutputFrame: submissionMode == .sequential ? previous?.output : nil,
+            previousFrame: previous?.source,
+            previousOutputFrame: previous?.output,
             opticalFlow: nil,
-            submissionMode: submissionMode,
+            submissionMode: .sequential,
             destinationFrame: output
         )
     else { throw UpscaleError.frameSetupFailed }
