@@ -55,7 +55,7 @@
 				<key>ActionParameters</key>
 				<dict>
 					<key>COMMAND_STRING</key>
-					<string>"$HOME/Library/Services/Master Reel.workflow/Contents/Resources/run-quick-action" "$@"</string>
+					<string>"$HOME/Library/Services/Master Reel.workflow/Contents/Resources/run-quick-action" "$@" &gt; /dev/null 2&gt;&amp;1 &amp;!</string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
 					<key>inputMethod</key>

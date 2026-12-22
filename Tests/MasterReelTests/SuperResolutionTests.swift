@@ -10,7 +10,7 @@ struct SuperResolutionTests {
         let output = temporaryURL("mov")
         defer { try? FileManager.default.removeItem(at: output) }
 
-        try await upscaleVideo(input: fixture("small.mp4"), output: output, interpolate: false)
+        try await upscaleVideo(input: fixture("small.mp4"), output: output)
 
         let scale = try #require(VTSuperResolutionScalerConfiguration.supportedScaleFactors.max())
         let asset = AVURLAsset(url: output)
@@ -25,20 +25,6 @@ struct SuperResolutionTests {
         #expect(audioFormat.mediaSubType == .mpeg4AAC)
     }
 
-    @Test func 補間フレームを前後のフレームの中間時刻に挟む() async throws {
-        let output = temporaryURL("mov")
-        defer { try? FileManager.default.removeItem(at: output) }
-
-        try await upscaleVideo(input: fixture("small.mp4"), output: output, interpolate: true)
-
-        let sourceTimes = try await presentationTimes(of: fixture("small.mp4"))
-        let middleTimes = zip(sourceTimes, sourceTimes.dropFirst()).map { midpointTime($0, $1) }
-        let expected = (sourceTimes + middleTimes).sorted { $0 < $1 }
-        #expect(expected.count == 23)
-        let actual = try await presentationTimes(of: output)
-        #expect(actual == expected)
-    }
-
     @Test(arguments: [
         ("small.mp4", ColorTags(primaries: "ITU_R_709_2", transferFunction: "ITU_R_709_2", matrix: "ITU_R_709_2")),
         ("small-hlg.mov", ColorTags(primaries: "ITU_R_2020", transferFunction: "ITU_R_2100_HLG", matrix: "ITU_R_2020")),
@@ -47,7 +33,7 @@ struct SuperResolutionTests {
         let output = temporaryURL("mov")
         defer { try? FileManager.default.removeItem(at: output) }
 
-        try await upscaleVideo(input: fixture(name), output: output, interpolate: false)
+        try await upscaleVideo(input: fixture(name), output: output)
 
         let video = try #require(try await AVURLAsset(url: output).loadTracks(withMediaType: .video).first)
         let format = try #require(try await video.load(.formatDescriptions).first)
@@ -59,7 +45,7 @@ struct SuperResolutionTests {
         defer { try? FileManager.default.removeItem(at: output) }
         let progress = Progress(totalUnitCount: 1000)
 
-        try await upscaleVideo(input: fixture("small.mp4"), output: output, interpolate: false, progress: progress)
+        try await upscaleVideo(input: fixture("small.mp4"), output: output, progress: progress)
 
         // 最後のフレームの時刻は動画の長さより1フレーム分手前なので、100% の少し手前で終わる。
         #expect(progress.fractionCompleted > 0.9)
@@ -71,7 +57,7 @@ struct SuperResolutionTests {
         progress.cancel()
 
         let error = try await #require(throws: UpscaleError.self) {
-            try await upscaleVideo(input: fixture("small.mp4"), output: output, interpolate: false, progress: progress)
+            try await upscaleVideo(input: fixture("small.mp4"), output: output, progress: progress)
         }
         #expect(error.errorDescription == "キャンセルしました。")
         #expect(!FileManager.default.fileExists(atPath: output.path))
@@ -80,7 +66,7 @@ struct SuperResolutionTests {
     @Test func 上限を超える解像度はエラーで出力を作らない() async throws {
         let output = temporaryURL("mp4")
         let error = try await #require(throws: UpscaleError.self) {
-            try await upscaleVideo(input: fixture("too-large.mp4"), output: output, interpolate: false)
+            try await upscaleVideo(input: fixture("too-large.mp4"), output: output)
         }
         #expect(error.errorDescription == "入力解像度 1920x1440 は超解像の対象外です（上限 1920x1080）。")
         #expect(!FileManager.default.fileExists(atPath: output.path))
@@ -92,7 +78,7 @@ struct SuperResolutionTests {
         defer { try? FileManager.default.removeItem(at: output) }
 
         let error = try await #require(throws: UpscaleError.self) {
-            try await upscaleVideo(input: fixture("small.mp4"), output: output, interpolate: false)
+            try await upscaleVideo(input: fixture("small.mp4"), output: output)
         }
         #expect(error.errorDescription == "出力ファイルが既に存在します: \(output.path)")
         #expect(try Data(contentsOf: output) == Data("existing".utf8))
@@ -100,14 +86,14 @@ struct SuperResolutionTests {
 
     @Test func 存在しない入力はエラー() async throws {
         let error = try await #require(throws: UpscaleError.self) {
-            try await upscaleVideo(input: URL(filePath: "/nonexistent.mp4"), output: temporaryURL("mp4"), interpolate: false)
+            try await upscaleVideo(input: URL(filePath: "/nonexistent.mp4"), output: temporaryURL("mp4"))
         }
         #expect(error.errorDescription == "入力ファイルが見つかりません: /nonexistent.mp4")
     }
 
     @Test func 非対応の拡張子はエラー() async throws {
         let error = try await #require(throws: UpscaleError.self) {
-            try await upscaleVideo(input: fixture("small.mp4"), output: temporaryURL("mkv"), interpolate: false)
+            try await upscaleVideo(input: fixture("small.mp4"), output: temporaryURL("mkv"))
         }
         #expect(error.errorDescription == "出力の拡張子 .mkv には対応していません（.mov / .mp4 / .m4v のいずれか）。")
     }
