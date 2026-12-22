@@ -8,7 +8,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>超解像</string>
+				<string>MasterReelで超解像</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runWorkflowAsService</string>
