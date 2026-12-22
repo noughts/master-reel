@@ -3,12 +3,7 @@ import Testing
 
 struct ArgumentsTests {
     @Test func 入力と出力を受け取る() throws {
-        #expect(try parseArguments(["in.mp4", "out.mov"]) == .upscale(input: "in.mp4", output: "out.mov", interpolate: false))
-    }
-
-    @Test(arguments: [["--interpolate", "in.mp4", "out.mov"], ["in.mp4", "out.mov", "--interpolate"]])
-    func interpolateを指定するとフレーム補間する(arguments: [String]) throws {
-        #expect(try parseArguments(arguments) == .upscale(input: "in.mp4", output: "out.mov", interpolate: true))
+        #expect(try parseArguments(["in.mp4", "out.mov"]) == .upscale(input: "in.mp4", output: "out.mov"))
     }
 
     @Test(arguments: [["-h"], ["--help"], ["in.mp4", "--help"]])
@@ -23,7 +18,7 @@ struct ArgumentsTests {
         }
     }
 
-    @Test(arguments: ["--scale", "--video"])
+    @Test(arguments: ["--scale", "--video", "--interpolate"])
     func 不明なオプションはエラー(option: String) {
         #expect(throws: UsageError(message: "不明なオプションです: \(option)")) {
             try parseArguments(["in.mp4", "out.mp4", option])

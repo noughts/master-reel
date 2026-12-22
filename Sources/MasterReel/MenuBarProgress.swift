@@ -5,11 +5,11 @@ import AppKit
 /// 題名・説明・割合と中止ボタンを表示する。キーの名前は公開ヘッダーにないため、文字列で指定する。
 /// 中止ボタンが押されると、返した進捗の isCancelled が true になる。
 @MainActor
-func publishMenuBarProgress(title: String, description: String) -> Progress {
+func publishMenuBarProgress(title: String) -> Progress {
     let progress = Progress(totalUnitCount: 1000)
     progress.setUserInfoObject("NSProgressScriptProgressCategory", forKey: ProgressUserInfoKey("NSProgressCategoryKey"))
     progress.setUserInfoObject(title, forKey: ProgressUserInfoKey("NSProgressScriptTitleKey"))
-    progress.localizedDescription = description
+    progress.localizedDescription = "超解像中"
     progress.localizedAdditionalDescription = "準備中"
     progress.publish()
     launchScriptMonitor()
